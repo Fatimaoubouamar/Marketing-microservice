@@ -1,68 +1,97 @@
-# MarketingRabbit
+# MarketingRabbit v2 : des services qui font de vraies actions
 
-A small RabbitMQ project for the **Marketing service** of the marketplace, written in the same style as the
-TP projects (WelcomeRabbit, HospitalCenterRabbit, LaboratoireMedical): plain Java, `amqp-client`,
-packages `ConfigPackage` / `ClientPackage` / `ServerPackage`, one `main` per class.
+Projet RabbitMQ pour le service **Marketing** de la marketplace, dans le style de vos TP
+(Java simple, `amqp-client`, packages `ConfigPackage` / `ClientPackage` / `ServerPackage`).
 
-It reuses exactly the three exchange types seen in the TPs:
+Différence avec la v1 : ici, **chaque service fait un vrai travail** et ne se contente pas d'afficher le message reçu.
+Les services gardent leurs données dans le dossier `output/` (points de fidélité, usage des codes promo...).
 
-| Part | Exchange type | Idea (taken from) | Marketing scenario |
-|------|---------------|-------------------|--------------------|
-| A | **Fanout** | patientEventsExchange (Hospital) | Marketing announces campaign events to everybody |
-| B | **Direct** | medicalRequestsExchange (Hospital) | Order service sends targeted events to Marketing |
-| C | **Headers** | rawResultsExchange -> enrichedResultsExchange (Laboratoire) | Raw order -> discount level computed -> filtered delivery |
+## Ce que fait chaque service
 
-## Map
+| Service | Écoute (file) | Action réelle | Messages qu'il publie |
+|---|---|---|---|
+| **NotificationService** | notificationQueue, customerNotificationQueue | envoie des emails (affichés + écrits dans `output/notifications.log`) : annonce de campagne à tous les clients, points gagnés, récompense, code accepté ou refusé, alerte à l'équipe Marketing | aucun |
+| **ProductCatalogService** | catalogQueue | baisse le prix des produits d'une campagne (-20%), puis remet les prix normaux à la fin | aucun |
+| **AnalyticsService** | analyticsQueue | compte campagnes, codes épuisés, commandes livrées et chiffre d'affaires (`output/analytics.properties`) | aucun |
+| **PromoUsageService** | promoUsageQueue | **vérifie** le code (existe, pas expiré, une fois par client, limite d'utilisations), enregistre l'usage, libère le code si la commande est annulée | PROMO_APPLIED, PROMO_REJECTED, PROMO_CODE_EXHAUSTED |
+| **LoyaltyService** | loyaltyQueue | **ajoute des points** (1 point par 10 DT, x2 pour les VIP) ; à 100 points : coupon de 10% ; à 250 points : produit gratuit (les points sont déduits) | POINTS_ADDED, REWARD_EARNED |
+| **PromoEngineService** | rawOrdersQueue | calcule la remise selon le montant (0 / 5 / 10 / 15%) + 5% pour un client VIP | commande enrichie |
+| **DiscountAppliedService** | discountAppliedQueue | affiche la facture et l'enregistre dans `output/invoices.csv` | aucun |
+
+Les services se parlent entre eux : par exemple `LoyaltyService` publie `REWARD_EARNED`, et `NotificationService` envoie l'email au client.
+
+## Le flux
 
 ```
-PART A (fanout)
-CampaignManagementSystem --> [campaignEventsExchange] --> notificationQueue --> NotificationService
-                                                      --> catalogQueue      --> ProductCatalogService
-                                                      --> analyticsQueue    --> AnalyticsService
+CampaignManagementSystem --CAMPAIGN_STARTED/ENDED--> [campaignEventsExchange : FANOUT]
+                                                        |--> NotificationService (emails à tous les clients)
+                                                        |--> ProductCatalogService (prix -20% puis retour normal)
+                                                        '--> AnalyticsService
 
-PART B (direct)
-OrderSystem --> [orderEventsExchange] --ORDER_WITH_PROMO--> promoUsageQueue --> PromoUsageService
-                                      --ORDER_CANCELLED---> promoUsageQueue
-                                      --ORDER_COMPLETED---> loyaltyQueue    --> LoyaltyService
+OrderSystem --ORDER_WITH_PROMO / ORDER_CANCELLED--> [orderEventsExchange : DIRECT] --> PromoUsageService
+            --ORDER_COMPLETED-----------------------------------------------------> LoyaltyService
+                                                                               '--> AnalyticsService (même clé, 2e file)
 
-PART C (headers)
-OrderPromoRequestClient --> [rawOrdersExchange] --hasPromo=true--> rawOrdersQueue --> PromoEngineService
-                                                                                          |  adds header discountLevel
-                                                                                          v
-   DiscountAppliedService <-- discountAppliedQueue <-- [enrichedOrdersExchange] (levels standard / high / premium)
+PromoUsageService --PROMO_APPLIED / PROMO_REJECTED--\
+LoyaltyService    --POINTS_ADDED / REWARD_EARNED-----+--> [customerEventsExchange : DIRECT] --> NotificationService
+PromoUsageService --PROMO_CODE_EXHAUSTED--> [campaignEventsExchange] (alerte Marketing)
+
+OrderPromoRequestClient --> [rawOrdersExchange : HEADERS, hasPromo=true] --> PromoEngineService
+      --> [enrichedOrdersExchange : HEADERS, discountLevel] --> DiscountAppliedService (facture)
 ```
 
-## Run it (same order as in the TPs)
+## Lancer le projet
 
-1. Start RabbitMQ: `docker compose up -d` (web UI: http://localhost:15672, guest / guest)
-2. Run `ConfigPackage.BrokerConfigs` once. It creates every exchange, queue and binding.
-3. Start the consumers you want to watch (each one stays running in its own Run window):
-   `NotificationService`, `ProductCatalogService`, `AnalyticsService`, `PromoUsageService`,
-   `LoyaltyService`, `PromoEngineService`, `DiscountAppliedService`
-4. Run a producer:
-   - `CampaignManagementSystem`: the 4 events appear in the 3 fanout consumers (each receives all 4)
-   - `OrderSystem`: ORDER_WITH_PROMO and ORDER_CANCELLED go to `PromoUsageService`, ORDER_COMPLETED goes to `LoyaltyService`
-   - `OrderPromoRequestClient`: see below
+1. `docker compose up -d` (RabbitMQ ; interface sur http://localhost:15672, guest / guest)
+2. Lancer **une fois** `ConfigPackage.BrokerConfigs`
+3. Lancer les 7 services de `ServerPackage` (chacun dans sa fenêtre Run, ils restent actifs)
+4. Lancer les producteurs, un par un, en regardant les consoles des services
 
-## What to observe in part C
+## Résultats attendus
 
-| Order | Total | hasPromo | discountLevel | Result |
-|-------|-------|----------|---------------|--------|
-| O001 | 40 | true | none (0%) | reaches PromoEngineService, **not** delivered to DiscountAppliedService |
-| O002 | 120 | true | standard (5%) | delivered |
-| O003 | 250 | true | high (10%) | delivered |
-| O004 | 520 | true | premium (15%) | delivered |
-| O005 | 90 | false | - | stopped at the raw exchange (no binding matches) |
+**CampaignManagementSystem** (campagne Black Friday -20% sur les produits 1 et 2)
+- 5 emails envoyés (un par client), prix du casque 120 -> 96 DT et du clavier 80 -> 64 DT
+- après Entrée : email à l'équipe Marketing, prix remis à la normale
 
-## Things to try (to really understand)
+**OrderSystem** (WELCOME10 : -10%, 2 utilisations maximum, une fois par client ; BLACK20 : expiré)
 
-- Stop `LoyaltyService`, run `OrderSystem`, then check the `loyaltyQueue` in the web UI: the message waits in the queue.
-  Start `LoyaltyService` and it receives it.
-- In `OrderSystem`, change a routing key to something unknown (e.g. `ORDER_REFUNDED`): the message is dropped, because no binding matches.
-- In `BrokerConfigs`, add `"none"` to `allowedLevels`, run it, then run `OrderPromoRequestClient` again: O001 now reaches the end.
+| Commande | Ce qui se passe |
+|---|---|
+| 101 (Ferdawes, WELCOME10) | code accepté (1/2), remise 12.00 DT, email au client |
+| 102 (Ferdawes, WELCOME10) | refusée : "vous avez déjà utilisé ce code" |
+| 103 (Faten, WELCOME10) | acceptée (2/2) + alerte "code épuisé" à l'équipe Marketing |
+| 104 (Malek, WELCOME10) | refusée : "limite d'utilisation atteinte" |
+| 105 (Sami, BLACK20) | refusée : "code expiré" |
+| 103 annulée | le code est libéré (1/2) |
+| 101 livrée (108 DT) | +10 points pour Ferdawes |
+| 106 livrée (650 DT, VIP) | +130 points, coupon de 10% (code FID10-U3-1), il reste 30 points |
+| 107 livrée (1400 DT, VIP) | +280 points, produit gratuit (code FREE-U4-1), il reste 30 points |
 
-## From these TPs to the real marketplace
+**OrderPromoRequestClient** (factures dans `output/invoices.csv`)
 
-- The Order service publishes `ORDER_WITH_PROMO` on `orderEventsExchange`; Marketing consumes it in `PromoUsageService` (count the usage of a promo code).
-- Marketing publishes campaign events on `campaignEventsExchange`; the Notification service, the Product catalog and the analytics each have their own queue.
-- If your classmates use other exchange names or routing keys, only `BrokerConfigs` and the strings in the clients need to change.
+| Commande | Total | Remise | À payer |
+|---|---|---|---|
+| O001 | 40 | aucune (pas de facture de remise) | - |
+| O002 (regular) | 120 | 5% = 6.00 | 114.00 |
+| O003 (VIP) | 250 | 10% + 5% VIP = 15% = 37.50 | 212.50 |
+| O004 (VIP) | 520 | 15% + 5% VIP = 20% = 104.00 | 416.00 |
+| O005 | 90 | sans code promo : ignorée | - |
+
+## Recommencer à zéro
+
+Arrêtez les services et supprimez le dossier `output/`. Sinon, relancer `OrderSystem` ne refera pas gagner de points :
+une commande déjà traitée est ignorée (c'est voulu, pour éviter de compter deux fois le même message).
+
+## Ce qui reste simplifié (par rapport à un vrai projet)
+
+- Les messages sont du texte `cle=valeur;cle=valeur` (en vrai : JSON).
+- Les données sont dans de petits fichiers (en vrai : une base de données par service).
+- Les emails sont simulés (en vrai : un serveur SMTP).
+- Les messages sont acquittés automatiquement (`autoAck = true`) : si un service plante pendant le traitement, le message est perdu.
+  En vrai, on acquitte à la main (`basicAck`) après le traitement.
+- Le service Commande valide normalement le code promo **avant** le paiement avec un appel REST (voir la version Spring Boot).
+  Ici, tout passe par RabbitMQ pour mieux voir le fonctionnement des messages.
+
+## Dépannage
+
+Si les accents s'affichent mal dans la console IntelliJ, ajoutez l'option de lancement `-Dstdout.encoding=UTF-8`.

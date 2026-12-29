@@ -25,14 +25,15 @@ public class BrokerConfigs {
         Channel channel = connection.createChannel();
 
         // =================================================================
-        // PARTIE A : FANOUT -> le service Marketing annonce les événements de campagne à tout le monde
+        // PARTIE A : FANOUT -> annonces du service Marketing à tous les services
+        //   événements : CAMPAIGN_STARTED, CAMPAIGN_ENDED, PROMO_CODE_EXHAUSTED
         // =================================================================
         String campaign_exchange = "campaignEventsExchange";
         channel.exchangeDeclare(campaign_exchange, BuiltinExchangeType.FANOUT, true);
 
-        String notification_queue = "notificationQueue";
-        String catalog_queue = "catalogQueue";
-        String analytics_queue = "analyticsQueue";
+        String notification_queue = "notificationQueue";   // emails aux clients / alertes marketing
+        String catalog_queue = "catalogQueue";             // mise à jour des prix du catalogue
+        String analytics_queue = "analyticsQueue";         // statistiques
         channel.queueDeclare(notification_queue, true, false, false, null);
         channel.queueDeclare(catalog_queue, true, false, false, null);
         channel.queueDeclare(analytics_queue, true, false, false, null);
@@ -43,24 +44,38 @@ public class BrokerConfigs {
         channel.queueBind(analytics_queue, campaign_exchange, "");
 
         // =================================================================
-        // PARTIE B : DIRECT -> le service Commande envoie des événements ciblés vers Marketing
+        // PARTIE B : DIRECT -> événements du service Commande vers Marketing
         // =================================================================
         String order_exchange = "orderEventsExchange";
         channel.exchangeDeclare(order_exchange, BuiltinExchangeType.DIRECT, true);
 
-        String promo_usage_queue = "promoUsageQueue";
-        String loyalty_queue = "loyaltyQueue";
+        String promo_usage_queue = "promoUsageQueue";      // vérifie et enregistre les codes promo
+        String loyalty_queue = "loyaltyQueue";             // points de fidélité
         channel.queueDeclare(promo_usage_queue, true, false, false, null);
         channel.queueDeclare(loyalty_queue, true, false, false, null);
 
         // Liaisons DIRECT : la clé de liaison doit être égale à la clé de routage du message
-        // (une même file peut avoir plusieurs clés : promoUsageQueue reçoit 2 types de messages)
         channel.queueBind(promo_usage_queue, order_exchange, "ORDER_WITH_PROMO");
         channel.queueBind(promo_usage_queue, order_exchange, "ORDER_CANCELLED");
         channel.queueBind(loyalty_queue, order_exchange, "ORDER_COMPLETED");
+        // Une même clé peut aussi alimenter une 2e file : les statistiques comptent les commandes livrées
+        channel.queueBind(analytics_queue, order_exchange, "ORDER_COMPLETED");
 
         // =================================================================
-        // PARTIE C : HEADERS -> calcul de la remise (message brut -> message enrichi)
+        // PARTIE C : DIRECT -> messages destinés à UN client (envoyés par Fidélité et Promo)
+        // =================================================================
+        String customer_exchange = "customerEventsExchange";
+        channel.exchangeDeclare(customer_exchange, BuiltinExchangeType.DIRECT, true);
+
+        String customer_notification_queue = "customerNotificationQueue";
+        channel.queueDeclare(customer_notification_queue, true, false, false, null);
+        channel.queueBind(customer_notification_queue, customer_exchange, "POINTS_ADDED");
+        channel.queueBind(customer_notification_queue, customer_exchange, "REWARD_EARNED");
+        channel.queueBind(customer_notification_queue, customer_exchange, "PROMO_APPLIED");
+        channel.queueBind(customer_notification_queue, customer_exchange, "PROMO_REJECTED");
+
+        // =================================================================
+        // PARTIE D : HEADERS -> calcul de la remise selon le montant et le type de client
         // =================================================================
         String raw_exchange = "rawOrdersExchange";
         String enriched_exchange = "enrichedOrdersExchange";
@@ -73,14 +88,13 @@ public class BrokerConfigs {
         channel.queueDeclare(discount_queue, true, false, false, null);
 
         // rawOrdersQueue : x-match = all -> le message doit avoir hasPromo = "true"
-        // (les commandes sans code promo ne sont reçues par aucune file : elles sont perdues)
         Map<String, Object> promoHeaders = new HashMap<>();
         promoHeaders.put("x-match", "all");
         promoHeaders.put("hasPromo", "true");
         channel.queueBind(raw_queue, raw_exchange, "", promoHeaders);
 
-        // discountAppliedQueue : une liaison par niveau de remise AUTORISÉ
-        // (le niveau "none" n'est pas listé : ces messages ne sont pas livrés)
+        // discountAppliedQueue : une liaison par niveau de remise autorisé
+        // (le niveau "none" n'est pas listé : ces commandes restent au prix normal)
         String[] allowedLevels = {"standard", "high", "premium"};
         for (String level : allowedLevels) {
             Map<String, Object> bindLevel = new HashMap<>();
@@ -92,10 +106,8 @@ public class BrokerConfigs {
         // Affichage dans la console pour confirmer la configuration
         System.out.println("Exchanges, queues and bindings are successfully created!");
 
-        // Fermeture du canal pour libérer les ressources
+        // Fermeture du canal et de la connexion
         channel.close();
-
-        // Fermeture de la connexion au serveur RabbitMQ
         connection.close();
     }
 }

@@ -13,18 +13,10 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
-/**
- * Service Notification : envoie les emails (simulés : affichés dans la console
- * et enregistrés dans output/notifications.log).
- * Il écoute DEUX files :
- *  - notificationQueue : annonces de campagne (Fanout) -> emails à tous les clients / alertes à l'équipe Marketing
- *  - customerNotificationQueue : messages destinés à un client précis (points, récompenses, codes promo)
- */
 public class NotificationService {
 
     private static final String MARKETING_TEAM = "marketing@marketplace.tn";
 
-    // Simulation de l'envoi d'un email
     private static void sendEmail(String to, String subject, String body) {
         System.out.println("[Notification Service] Email sent to " + to);
         System.out.println("    Subject: " + subject);
@@ -36,7 +28,7 @@ public class NotificationService {
     private static void handleCampaignEvent(Map<String, String> m) {
         switch (m.get("event")) {
             case "CAMPAIGN_STARTED" -> {
-                // Un email personnalisé pour chaque client
+
                 for (Customers.Customer c : Customers.all()) {
                     sendEmail(c.email(), "Nouvelle campagne : " + m.get("name"),
                             "Bonjour " + c.name() + ", profitez de -" + m.get("discountPercent")
@@ -73,7 +65,6 @@ public class NotificationService {
 
     public static void main(String[] args) throws IOException, TimeoutException {
 
-        // --- CONFIGURATION DU CONSUMER - SUBSCRIBER ---
         ConnectionFactory factory = new ConnectionFactory();
         factory.setHost("localhost");
         factory.setPort(5672);
@@ -83,7 +74,6 @@ public class NotificationService {
 
         System.out.println("[Notification Service] I'm waiting for new messages...\n");
 
-        // File 1 : annonces de campagne
         channel.basicConsume("notificationQueue", true, ((consumerTag, message) -> {
             try {
                 Map<String, String> m = MessageUtil.parse(new String(message.getBody(), StandardCharsets.UTF_8));
@@ -91,9 +81,8 @@ public class NotificationService {
             } catch (Exception e) {
                 System.out.println("[Notification Service] Error: " + e);
             }
-        }), consumerTag -> { /* Rien à faire si le consommateur est annulé */ });
+        }), consumerTag -> {  });
 
-        // File 2 : messages destinés à un client
         channel.basicConsume("customerNotificationQueue", true, ((consumerTag, message) -> {
             try {
                 Map<String, String> m = MessageUtil.parse(new String(message.getBody(), StandardCharsets.UTF_8));
@@ -101,6 +90,6 @@ public class NotificationService {
             } catch (Exception e) {
                 System.out.println("[Notification Service] Error: " + e);
             }
-        }), consumerTag -> { /* Rien à faire si le consommateur est annulé */ });
+        }), consumerTag -> {  });
     }
 }

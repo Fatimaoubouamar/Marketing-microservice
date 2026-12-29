@@ -12,14 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
-/**
- * Service Fidélité : à chaque commande livrée,
- *  - ajoute des points (1 point par 10 DT dépensés, doublés pour les clients VIP) ;
- *  - prévient le client (POINTS_ADDED) ;
- *  - si le solde atteint un palier, offre une récompense et déduit les points (REWARD_EARNED) :
- *        250 points -> un produit gratuit ;   100 points -> un coupon de 10%.
- * Les points sont sauvegardés dans output/loyalty.properties.
- */
 public class LoyaltyService {
 
     private static final int COUPON_AT = 100;
@@ -37,14 +29,12 @@ public class LoyaltyService {
         int userId = Integer.parseInt(m.get("userId"));
         double total = Double.parseDouble(m.get("total"));
 
-        // Une commande ne donne des points qu'une seule fois
         if (STORE.has("order." + orderId)) {
             System.out.println("[Loyalty Service] Order " + orderId + " already processed, ignored");
             return;
         }
         STORE.put("order." + orderId, "done");
 
-        // 1. Calcul et ajout des points
         Customers.Customer customer = Customers.get(userId);
         int points = (int) (total / 10);
         if (customer.isVip()) {
@@ -57,7 +47,6 @@ public class LoyaltyService {
                 "event", "POINTS_ADDED", "userId", String.valueOf(userId), "orderId", orderId,
                 "points", String.valueOf(points), "balance", String.valueOf(balance)));
 
-        // 2. Un palier est-il atteint ?
         String rewardType = null;
         String description = null;
         String codePrefix = null;
@@ -76,7 +65,6 @@ public class LoyaltyService {
             return;
         }
 
-        // 3. Récompense : on déduit les points et on prévient le client
         int rewardNumber = STORE.getInt("rewards." + userId) + 1;
         STORE.putInt("rewards." + userId, rewardNumber);
         STORE.putInt("points." + userId, balance);
@@ -90,7 +78,6 @@ public class LoyaltyService {
 
     public static void main(String[] args) throws IOException, TimeoutException {
 
-        // --- CONFIGURATION DU CONSUMER - SUBSCRIBER (et PUBLISHER vers le client) ---
         ConnectionFactory factory = new ConnectionFactory();
         factory.setHost("localhost");
         factory.setPort(5672);
@@ -106,6 +93,6 @@ public class LoyaltyService {
             } catch (Exception e) {
                 System.out.println("[Loyalty Service] Error: " + e);
             }
-        }), consumerTag -> { /* Rien à faire si le consommateur est annulé */ });
+        }), consumerTag -> {  });
     }
 }

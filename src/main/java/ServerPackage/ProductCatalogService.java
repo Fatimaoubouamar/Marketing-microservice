@@ -13,11 +13,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
-/**
- * Service Catalogue : possède les produits et leurs prix.
- * Quand une campagne démarre, il baisse le prix des produits concernés ;
- * quand elle se termine, il remet les prix normaux.
- */
 public class ProductCatalogService {
 
     static class Product {
@@ -54,7 +49,7 @@ public class ProductCatalogService {
     private static void handleEvent(Map<String, String> m) {
         String event = m.get("event");
         if (!"CAMPAIGN_STARTED".equals(event) && !"CAMPAIGN_ENDED".equals(event)) {
-            return; // les autres événements ne concernent pas le catalogue
+            return;
         }
         boolean start = "CAMPAIGN_STARTED".equals(event);
         double percent = start ? Double.parseDouble(m.get("discountPercent")) : 0;
@@ -63,7 +58,7 @@ public class ProductCatalogService {
             if (p == null) {
                 continue;
             }
-            // Début : prix de base réduit du pourcentage ; fin : retour au prix de base
+
             p.price = start ? MoneyUtil.round2(p.basePrice * (1 - percent / 100.0)) : p.basePrice;
         }
         System.out.println("[Product Catalog Service] " + event + " : " + m.get("name"));
@@ -72,7 +67,6 @@ public class ProductCatalogService {
 
     public static void main(String[] args) throws IOException, TimeoutException {
 
-        // --- CONFIGURATION DU CONSUMER - SUBSCRIBER ---
         ConnectionFactory factory = new ConnectionFactory();
         factory.setHost("localhost");
         factory.setPort(5672);
@@ -89,6 +83,6 @@ public class ProductCatalogService {
             } catch (Exception e) {
                 System.out.println("[Product Catalog Service] Error: " + e);
             }
-        }), consumerTag -> { /* Rien à faire si le consommateur est annulé */ });
+        }), consumerTag -> {  });
     }
 }

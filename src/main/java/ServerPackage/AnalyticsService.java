@@ -12,11 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
-/**
- * Service Statistiques : compte les campagnes, les codes épuisés, les commandes livrées et le chiffre d'affaires.
- * Il reçoit des messages de DEUX exchanges (Fanout des campagnes + Direct des commandes livrées).
- * Les compteurs sont sauvegardés dans output/analytics.properties.
- */
 public class AnalyticsService {
 
     private static final FileStore STORE = new FileStore("analytics.properties");
@@ -46,7 +41,6 @@ public class AnalyticsService {
 
     public static void main(String[] args) throws IOException, TimeoutException {
 
-        // --- CONFIGURATION DU CONSUMER - SUBSCRIBER ---
         ConnectionFactory factory = new ConnectionFactory();
         factory.setHost("localhost");
         factory.setPort(5672);
@@ -62,6 +56,6 @@ public class AnalyticsService {
             } catch (Exception e) {
                 System.out.println("[Analytics Service] Error: " + e);
             }
-        }), consumerTag -> { /* Rien à faire si le consommateur est annulé */ });
+        }), consumerTag -> {  });
     }
 }

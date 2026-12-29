@@ -11,14 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
-/**
- * Service de facturation : reçoit les commandes avec une remise, affiche la facture
- * et l'enregistre dans output/invoices.csv.
- */
 public class DiscountAppliedService {
     public static void main(String[] args) throws IOException, TimeoutException {
 
-        // --- CONFIGURATION DU CONSUMER - SUBSCRIBER ---
         ConnectionFactory factory = new ConnectionFactory();
         factory.setHost("localhost");
         factory.setPort(5672);
@@ -42,6 +37,6 @@ public class DiscountAppliedService {
             } catch (Exception e) {
                 System.out.println("[Discount Applied Service] Error: " + e);
             }
-        }), consumerTag -> { /* Rien à faire si le consommateur est annulé */ });
+        }), consumerTag -> {  });
     }
 }

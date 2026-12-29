@@ -1,4 +1,4 @@
-# MarketingRabbit v2 : des services qui font de vraies actions
+# Marketing
 
 Projet RabbitMQ pour le service **Marketing** de la marketplace, dans le style de vos TP
 (Java simple, `amqp-client`, packages `ConfigPackage` / `ClientPackage` / `ServerPackage`).

@@ -10,10 +10,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Properties;
 
-/**
- * Petite "base de données" dans un fichier (dossier output/) pour que les services
- * gardent leurs données (points de fidélité, usage des codes...) même après un redémarrage.
- */
 public class FileStore {
     private static final Path DIR = Path.of("output");
 
@@ -70,7 +66,6 @@ public class FileStore {
         }
     }
 
-    // Ajoute une ligne à un fichier texte (journal des emails, factures...)
     public static synchronized void appendLog(String fileName, String line) {
         try {
             Files.createDirectories(DIR);

@@ -4,7 +4,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Annuaire des clients (dans un vrai projet, ce serait le service Utilisateur). */
 public class Customers {
 
     public record Customer(int id, String name, String email, String type) {
